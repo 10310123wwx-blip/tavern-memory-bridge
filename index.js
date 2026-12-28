@@ -48,7 +48,33 @@
     } catch { status.textContent = '上传结果未确认，请检查网络或在小手机端读回确认。'; }
     finally { upload.disabled = false; }
   };
-  panel.append(read, preview, story, upload);
+  const pull = document.createElement('button');
+  pull.type = 'button';
+  pull.textContent = '读取小手机测试记忆';
+  pull.onclick = async () => {
+    const token = input.value.trim(), id = story.value.trim();
+    if (token.length < 32 || !/^[a-z0-9_-]{1,64}$/.test(id)) {
+      status.textContent = '请填写同步令牌和剧情编号。'; return;
+    }
+    pull.disabled = true;
+    preview.value = '';
+    preview.hidden = true;
+    preview.style.display = 'none';
+    status.textContent = '读取中…';
+    try {
+      const query = new URLSearchParams({ story: id, source: 'phone' });
+      const response = await fetch(`${base}?${query}`, { headers: { Authorization: `Bearer ${token}` }, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) });
+      if (!response.ok) { status.textContent = `读取失败（${response.status}）。`; return; }
+      const data = await response.json();
+      if (typeof data.memory?.text !== 'string' || !data.memory.text.trim()) { status.textContent = '这个编号还没有小手机记忆。'; return; }
+      preview.value = data.memory.text;
+      preview.hidden = false;
+      preview.style.display = 'block';
+      status.textContent = '已读到小手机记忆，仅预览，未写入聊天或柏宝书。';
+    } catch { status.textContent = '连接失败，未更改记忆。'; }
+    finally { pull.disabled = false; }
+  };
+  panel.append(read, preview, story, upload, pull);
   button.onclick = async () => {
     const token = input.value.trim();
     if (token.length < 32) { status.textContent = '请填写原来的同步令牌'; return; }
