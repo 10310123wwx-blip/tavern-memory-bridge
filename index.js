@@ -92,10 +92,10 @@
     loaded = null;
     if (active) context()?.setExtensionPrompt?.(slot, '', 1, 0, false, 0);
     active = false;
-    diagnostics.textContent = '0.6.0 · 未启用';
+    diagnostics.textContent = '0.7.0 · 未启用';
   };
   const diagnostics = document.createElement('p');
-  diagnostics.textContent = '0.6.0 · 未启用';
+  diagnostics.textContent = '0.7.0 · 未启用';
   panel.append(diagnostics);
   story.addEventListener('input', () => { clear(); diagnostics.textContent = '编号已改，请重新读取。'; });
   let watching = false;
@@ -152,7 +152,7 @@
     unbind.textContent=k!==roleKey(c)?'解除存档绑定，恢复角色默认':'解除角色绑定';
     story.value = k && Object.hasOwn(roles(),k) ? roles()[k] : '';
     badge.textContent = k ? `${k===roleKey(c)?"角色默认":"独立存档"}：${c.characters[c.characterId].name} · ${story.value || '未绑定'}` : '请先打开角色私聊';
-    bind.disabled = !k || k!==roleKey(c); unbind.disabled = !story.value;
+    bind.disabled = !k || k!==roleKey(c); unbind.disabled = !story.value;restorePrefs();
   }
   bind.onclick = () => {
     const k = roleKey(context()), id = story.value.trim(), map = roles();
@@ -164,7 +164,7 @@
   };
   unbind.onclick = () => {
     const k = effective(context()), map = roles(); if (!k || k !== shown) return;
-    delete map[k]; localStorage.setItem(storeKey,JSON.stringify(map)); refreshRole();status.textContent = '已解除本机绑定，云端记忆保留。';
+    localStorage.removeItem(pref());delete map[k]; localStorage.setItem(storeKey,JSON.stringify(map)); refreshRole();status.textContent = '已解除本机绑定，云端记忆保留。';
   };
   for (const action of [pull,upload,apply]) action.addEventListener('click', e => {
     const k = effective(context());
@@ -220,7 +220,7 @@
     if(job){disableAuto();status.textContent='自动上传已停用';return;}
     const c=context(), token=input.value.trim(), id=story.value.trim(), chat=chatKey(c), count=Number(countSelect.value);
     if(!chat||!id||roles()[effective(c)]!==id||token.length<32||!globalThis.STBaiBaiBook?.subscribe){status.textContent='请检查绑定、令牌和柏宝书接口';return;}
-    if(!confirm(`同步本存档已有总结及最近 ${count} 轮清洗后原文到 ${id}，替换该编号的酒馆内容？此后本存档变化会继续上传，切换或关闭后停止。`))return;
+    if(!restoring&&!confirm(`同步本存档已有总结及最近 ${count} 轮清洗后原文到 ${id}，替换该编号的酒馆内容？此后本存档变化会继续上传，切换后暂停，若已记住设置，回到此存档会恢复。`))return;
     if(!subscribed){globalThis.STBaiBaiBook.subscribe(schedule);for(const k of ['GENERATION_ENDED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED'])if(c.eventTypes?.[k])c.eventSource.on(c.eventTypes[k],schedule);subscribed=true;}
     job={chat,id,count,token};auto.textContent='停止自动上传';syncNow(job);
   };
@@ -260,6 +260,17 @@
   story.addEventListener('input',resetFollow);
   stop.addEventListener('click',resetFollow);
   pull.addEventListener('click',resetFollow);
+  const savePrefs=document.createElement('button'),forget=document.createElement('button');
+  savePrefs.textContent='本机记住令牌和当前存档开关';forget.textContent='忘记本机令牌并停用';
+  const pref=()=> 'tmb:auto:'+JSON.stringify([roleKey(context()),context()?.chatId,story.value.trim()]);
+  const savedKey='tmb:remembered';
+  function persist(){if(localStorage.getItem(savedKey)&&shown&&roles()[shown]===story.value.trim())localStorage.setItem(pref(),JSON.stringify({up:!!job,down:!!subscription,count:countSelect.value}));}
+  savePrefs.onclick=()=>{if(input.value.trim().length<32||!shown||roles()[shown]!==story.value.trim())return alert('请先绑定并填写令牌');if(!confirm('令牌将保存在本机酒馆存储，其他同源扩展可能读取。重开此存档会恢复已开启的上传和读取。仅限可信设备。'))return;localStorage.setItem(savedKey,input.value.trim());persist();status.textContent='本机已记住';};
+  forget.onclick=()=>{disableAuto();resetFollow();clear();input.value='';localStorage.removeItem(savedKey);Object.keys(localStorage).filter(k=>k.startsWith('tmb:auto:')).forEach(k=>localStorage.removeItem(k));status.textContent='已忘记';};
+  for(const btn of [auto,follow,stop,pull])btn.addEventListener('click',()=>queueMicrotask(persist));
+  countSelect.addEventListener('change',persist);
+  function restorePrefs(){const token=localStorage.getItem(savedKey);if(!token||!shown||!story.value)return;input.value=token;const cfg=JSON.parse(localStorage.getItem(pref())||'null');if(!cfg)return;countSelect.value=cfg.count;if(cfg.down)follow.click();if(cfg.up){restoring=true;try{auto.click()}finally{restoring=false}}}
+  let restoring=false;
   function mount() {
     const host = document.querySelector('#extensions_settings2, #extensions_settings');
     if (!host) return false;
@@ -267,12 +278,12 @@
     if (c?.eventTypes?.CHAT_CHANGED) c.eventSource?.on?.(c.eventTypes.CHAT_CHANGED, refreshRole);
     refreshRole();
     for (const b of [read, upload, pull, button, bind, archive, unbind]) b.classList.add('menu_button');
-    panel.querySelector('summary').textContent='跨平台记忆 · 柏宝书同步 0.6';
-    for(const el of [auto,follow])el.style.cssText='display:block;width:100%;padding:9px;margin:6px 0;border-radius:10px';
+    panel.querySelector('summary').textContent='跨平台记忆 · 柏宝书同步 0.7';
+    for(const el of [auto,follow,savePrefs,forget])el.style.cssText='display:block;width:100%;padding:9px;margin:6px 0;border-radius:10px';
     host.append(panel);
     return true;
   }
-  panel.append(badge, story, bind, archive, unbind, countBox, auto, follow, read, upload, pull, apply, stop, preview);
+  panel.append(badge, story, bind, archive, unbind, countBox, auto, follow, savePrefs, forget, read, upload, pull, apply, stop, preview);
   badge.style.cssText = 'font-weight:bold;padding:8px;border-left:3px solid currentColor';
   for(const b of [bind,archive,unbind,read,upload,pull,apply,stop]) b.style.cssText='display:block;width:100%;margin:6px 0;padding:8px;border-radius:10px';
   button.onclick = async () => {
