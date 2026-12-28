@@ -92,10 +92,10 @@
     loaded = null;
     if (active) context()?.setExtensionPrompt?.(slot, '', 1, 0, false, 0);
     active = false;
-    diagnostics.textContent = '0.2.1 · 未启用';
+    diagnostics.textContent = '0.3.0 · 未启用';
   };
   const diagnostics = document.createElement('p');
-  diagnostics.textContent = '0.2.1 · 未启用';
+  diagnostics.textContent = '0.3.0 · 未启用';
   panel.append(diagnostics);
   story.addEventListener('input', () => { clear(); diagnostics.textContent = '编号已改，请重新读取。'; });
   let watching = false;
@@ -126,16 +126,54 @@
   const stop = document.createElement('button');
   stop.type = 'button'; stop.className = 'menu_button'; stop.textContent = '停用续聊背景';
   stop.onclick = () => { clear(); status.textContent = '已停用。'; };
+  const storeKey = 'tmb:roles:v1';
+  const roleKey = c => c?.chatId && !c.groupId && c.characters?.[c.characterId]?.avatar || '';
+  const roles = () => JSON.parse(localStorage.getItem(storeKey) || '{}');
+  const badge = document.createElement('p');
+  const bind = document.createElement('button');
+  const unbind = document.createElement('button');
+  bind.textContent = '绑定当前角色'; unbind.textContent = '解除角色绑定';
+  let shown = '';
+  function refreshRole() {
+    clear(); preview.value = ''; preview.style.display = 'none'; status.textContent = '';
+    const c = context(), k = roleKey(c);
+    shown = k;
+    story.value = k && Object.hasOwn(roles(),k) ? roles()[k] : '';
+    badge.textContent = k ? `角色：${c.characters[c.characterId].name} · ${story.value || '未绑定'}` : '请先打开角色私聊';
+    bind.disabled = !k; unbind.disabled = !story.value;
+  }
+  bind.onclick = () => {
+    const k = roleKey(context()), id = story.value.trim(), map = roles();
+    if (!k || k !== shown) return refreshRole();
+    if (!/^[a-z0-9_-]{1,64}$/.test(id)) { status.textContent = '请填写剧情编号'; return; }
+    if (Object.keys(map).some(other => other !== k && map[other] === id)) { status.textContent = '该编号已绑定其他角色，请换一个。'; return; }
+    if (!confirm(`将当前角色绑定到 ${id}？这张角色卡的不同对话共用此编号。`)) return;
+    map[k] = id; localStorage.setItem(storeKey, JSON.stringify(map));refreshRole();status.textContent = '本机已记住角色编号。';
+  };
+  unbind.onclick = () => {
+    const k = roleKey(context()), map = roles(); if (!k || k !== shown) return;
+    delete map[k]; localStorage.setItem(storeKey,JSON.stringify(map)); refreshRole();status.textContent = '已解除本机绑定，云端记忆保留。';
+  };
+  for (const action of [pull,upload,apply]) action.addEventListener('click', e => {
+    const k = roleKey(context());
+    if (!k || k !== shown || roles()[k] !== story.value.trim()) {
+      e.stopImmediatePropagation();status.textContent = '请先绑定当前角色和此编号。';
+    }
+  }, true);
+  panel.addEventListener('toggle',()=>{if(panel.open && shown !== roleKey(context())) refreshRole()});
   function mount() {
     const host = document.querySelector('#extensions_settings2, #extensions_settings');
     if (!host) return false;
     const c = context();
-    if (c?.eventTypes?.CHAT_CHANGED) c.eventSource?.on?.(c.eventTypes.CHAT_CHANGED, () => { clear(); preview.value = ''; preview.style.display = 'none'; status.textContent = ''; });
-    for (const b of [read, upload, pull, button]) b.classList.add('menu_button');
+    if (c?.eventTypes?.CHAT_CHANGED) c.eventSource?.on?.(c.eventTypes.CHAT_CHANGED, refreshRole);
+    refreshRole();
+    for (const b of [read, upload, pull, button, bind, unbind]) b.classList.add('menu_button');
     host.append(panel);
     return true;
   }
-  panel.append(read, story, upload, pull, apply, stop, preview);
+  panel.append(badge, story, bind, unbind, read, upload, pull, apply, stop, preview);
+  badge.style.cssText = 'font-weight:bold;padding:8px;border-left:3px solid currentColor';
+  for(const b of [bind,unbind,read,upload,pull,apply,stop]) b.style.cssText='display:block;width:100%;margin:6px 0;padding:8px;border-radius:10px';
   button.onclick = async () => {
     const token = input.value.trim();
     if (token.length < 32) { status.textContent = '请填写原来的同步令牌'; return; }
