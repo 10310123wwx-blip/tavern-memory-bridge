@@ -92,10 +92,10 @@
     loaded = null;
     if (active) context()?.setExtensionPrompt?.(slot, '', 1, 0, false, 0);
     active = false;
-    diagnostics.textContent = '0.3.0 · 未启用';
+    diagnostics.textContent = '0.4.0 · 未启用';
   };
   const diagnostics = document.createElement('p');
-  diagnostics.textContent = '0.3.0 · 未启用';
+  diagnostics.textContent = '0.4.0 · 未启用';
   panel.append(diagnostics);
   story.addEventListener('input', () => { clear(); diagnostics.textContent = '编号已改，请重新读取。'; });
   let watching = false;
@@ -133,14 +133,25 @@
   const bind = document.createElement('button');
   const unbind = document.createElement('button');
   bind.textContent = '绑定当前角色'; unbind.textContent = '解除角色绑定';
+  const archive = document.createElement('button'); archive.textContent='仅绑定此存档';archive.type='button';
+  const overrideKey = c => JSON.stringify(['archive',roleKey(c),c?.chatId]);
+  const effective = c => Object.hasOwn(roles(),overrideKey(c)) ? overrideKey(c) : roleKey(c);
+  archive.onclick = () => {
+    const c=context(), k=overrideKey(c), id=story.value.trim(), map=roles();
+    if(!roleKey(c)||shown!==effective(c)) return refreshRole();
+    if(!/^[a-z0-9_-]{1,64}$/.test(id)||Object.keys(map).some(x=>x!==k&&map[x]===id)){status.textContent='独立存档需要未使用的编号';return;}
+    map[k]=id;localStorage.setItem(storeKey,JSON.stringify(map));refreshRole();
+  };
   let shown = '';
   function refreshRole() {
     clear(); preview.value = ''; preview.style.display = 'none'; status.textContent = '';
-    const c = context(), k = roleKey(c);
+    const c = context(), k = effective(c);
     shown = k;
+    bind.hidden=k!==roleKey(c);archive.disabled=!k;
+    unbind.textContent=k!==roleKey(c)?'解除存档绑定，恢复角色默认':'解除角色绑定';
     story.value = k && Object.hasOwn(roles(),k) ? roles()[k] : '';
-    badge.textContent = k ? `角色：${c.characters[c.characterId].name} · ${story.value || '未绑定'}` : '请先打开角色私聊';
-    bind.disabled = !k; unbind.disabled = !story.value;
+    badge.textContent = k ? `${k===roleKey(c)?"角色默认":"独立存档"}：${c.characters[c.characterId].name} · ${story.value || '未绑定'}` : '请先打开角色私聊';
+    bind.disabled = !k || k!==roleKey(c); unbind.disabled = !story.value;
   }
   bind.onclick = () => {
     const k = roleKey(context()), id = story.value.trim(), map = roles();
@@ -151,29 +162,29 @@
     map[k] = id; localStorage.setItem(storeKey, JSON.stringify(map));refreshRole();status.textContent = '本机已记住角色编号。';
   };
   unbind.onclick = () => {
-    const k = roleKey(context()), map = roles(); if (!k || k !== shown) return;
+    const k = effective(context()), map = roles(); if (!k || k !== shown) return;
     delete map[k]; localStorage.setItem(storeKey,JSON.stringify(map)); refreshRole();status.textContent = '已解除本机绑定，云端记忆保留。';
   };
   for (const action of [pull,upload,apply]) action.addEventListener('click', e => {
-    const k = roleKey(context());
+    const k = effective(context());
     if (!k || k !== shown || roles()[k] !== story.value.trim()) {
       e.stopImmediatePropagation();status.textContent = '请先绑定当前角色和此编号。';
     }
   }, true);
-  panel.addEventListener('toggle',()=>{if(panel.open && shown !== roleKey(context())) refreshRole()});
+  panel.addEventListener('toggle',()=>{if(panel.open && shown !== effective(context())) refreshRole()});
   function mount() {
     const host = document.querySelector('#extensions_settings2, #extensions_settings');
     if (!host) return false;
     const c = context();
     if (c?.eventTypes?.CHAT_CHANGED) c.eventSource?.on?.(c.eventTypes.CHAT_CHANGED, refreshRole);
     refreshRole();
-    for (const b of [read, upload, pull, button, bind, unbind]) b.classList.add('menu_button');
+    for (const b of [read, upload, pull, button, bind, archive, unbind]) b.classList.add('menu_button');
     host.append(panel);
     return true;
   }
-  panel.append(badge, story, bind, unbind, read, upload, pull, apply, stop, preview);
+  panel.append(badge, story, bind, archive, unbind, read, upload, pull, apply, stop, preview);
   badge.style.cssText = 'font-weight:bold;padding:8px;border-left:3px solid currentColor';
-  for(const b of [bind,unbind,read,upload,pull,apply,stop]) b.style.cssText='display:block;width:100%;margin:6px 0;padding:8px;border-radius:10px';
+  for(const b of [bind,archive,unbind,read,upload,pull,apply,stop]) b.style.cssText='display:block;width:100%;margin:6px 0;padding:8px;border-radius:10px';
   button.onclick = async () => {
     const token = input.value.trim();
     if (token.length < 32) { status.textContent = '请填写原来的同步令牌'; return; }
