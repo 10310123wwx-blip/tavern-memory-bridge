@@ -3,7 +3,7 @@
   const panel = document.createElement('details');
   panel.className = 'inline-drawer';
   panel.style.cssText = 'padding:10px;margin:8px 0;border:1px solid var(--SmartThemeBorderColor,currentColor);border-radius:8px';
-  panel.innerHTML = '<summary>柏宝书同步测试</summary><p>连接测试只发假剧情；真实摘要仅在你点上传并确认后发送。</p><label>同步令牌 <input type="password" autocomplete="off"></label><button type="button">测试 APK 连接</button><p role="status"></p>';
+  panel.innerHTML = '<summary>柏宝书同步测试</summary><p>连接测试只发假剧情；仅在手动确认或开启自动上传后同步；切换存档后自动停止。</p><label>同步令牌 <input type="password" autocomplete="off"></label><button type="button">测试 APK 连接</button><p role="status"></p>';
   const input = panel.querySelector('input');
   const button = panel.querySelector('button');
   const status = panel.querySelector('[role=status]');
@@ -92,10 +92,10 @@
     loaded = null;
     if (active) context()?.setExtensionPrompt?.(slot, '', 1, 0, false, 0);
     active = false;
-    diagnostics.textContent = '0.4.0 · 未启用';
+    diagnostics.textContent = '0.5.0 · 未启用';
   };
   const diagnostics = document.createElement('p');
-  diagnostics.textContent = '0.4.0 · 未启用';
+  diagnostics.textContent = '0.5.0 · 未启用';
   panel.append(diagnostics);
   story.addEventListener('input', () => { clear(); diagnostics.textContent = '编号已改，请重新读取。'; });
   let watching = false;
@@ -144,6 +144,7 @@
   };
   let shown = '';
   function refreshRole() {
+    disableAuto();
     clear(); preview.value = ''; preview.style.display = 'none'; status.textContent = '';
     const c = context(), k = effective(c);
     shown = k;
@@ -172,6 +173,58 @@
     }
   }, true);
   panel.addEventListener('toggle',()=>{if(panel.open && shown !== effective(context())) refreshRole()});
+  function buildSnapshot(api, c, count) {
+    const chat = c?.chat;
+    if (!api?.getHistory || !Array.isArray(chat) || !chat.length) throw Error('no chat');
+    let start = chat.length, turns = 0;
+    const recent = [];
+    for (let i = chat.length - 1; count && i >= 0; i--) {
+      const m = chat[i];
+      if (!m || m.is_system || m.extra?.type === 'narrator' || m.extra?.tool_invocations) continue;
+      const f = api.getFloor(i);
+      if (!f || f.omitted !== false || !f.body?.trim()) continue;
+      recent.unshift(`${m.is_user ? '用户' : '角色'}：${f.body.trim()}`);
+      start = i;
+      if (m.is_user && ++turns >= count) break;
+    }
+    const past = start === 0 ? '' : api.getHistory({before:start})?.text?.trim();
+    if (!past && !recent.length) throw Error('empty');
+    return [past && `【柏宝书历史总结】\n${past}`, recent.length && `【酒馆最近对话】\n${recent.join('\n')}`].filter(Boolean).join('\n\n');
+  }
+  const countBox = document.createElement('label');
+  countBox.innerHTML = '同步最近原文 <select><option value="0">仅摘要</option><option value="1">1 轮</option><option value="3">3 轮</option><option value="5">5 轮</option></select>';
+  const countSelect = countBox.querySelector('select');
+  const auto = document.createElement('button');auto.type='button';auto.className='menu_button';auto.textContent='开启本存档自动上传';
+  let job=null, timer;
+  const disableAuto=()=>{clearTimeout(timer);job=null;auto.textContent='开启本存档自动上传';};
+  async function syncNow(j) {
+    if (!j || job!==j || j.busy) return;
+    const c=context();
+    if(j.chat!==chatKey(c)||roles()[effective(c)]!==j.id) return disableAuto();
+    j.busy=true;
+    try {
+      const text=buildSnapshot(globalThis.STBaiBaiBook,c,j.count);
+      if(text===j.last)return;
+      const body=JSON.stringify({text});
+      if(new TextEncoder().encode(body).length>65536){status.textContent='超出 64 KB，未覆盖云端。';return;}
+      const response=await fetch(`${base}?story=${j.id}&source=tavern`,{method:'PUT',headers:{Authorization:`Bearer ${j.token}`,'Content-Type':'application/json'},body,credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error();
+      j.last=text;
+      if(job===j)status.textContent='已同步柏宝书历史和所选范围 · '+new Date().toLocaleTimeString();
+    } catch {if(job===j)status.textContent='本次未确认同步，请检查连接和摘要。';}
+    finally {j.busy=false;if(j.again){j.again=false;schedule();}}
+  }
+  function schedule(){if(!job)return;if(job.busy){job.again=true;return;}clearTimeout(timer);timer=setTimeout(()=>syncNow(job),2000);}
+  let subscribed=false;
+  auto.onclick=()=>{
+    if(job){disableAuto();status.textContent='自动上传已停用';return;}
+    const c=context(), token=input.value.trim(), id=story.value.trim(), chat=chatKey(c), count=Number(countSelect.value);
+    if(!chat||!id||roles()[effective(c)]!==id||token.length<32||!globalThis.STBaiBaiBook?.subscribe){status.textContent='请检查绑定、令牌和柏宝书接口';return;}
+    if(!confirm(`同步本存档已有总结及最近 ${count} 轮清洗后原文到 ${id}，替换该编号的酒馆内容？此后本存档变化会继续上传，切换或关闭后停止。`))return;
+    if(!subscribed){globalThis.STBaiBaiBook.subscribe(schedule);for(const k of ['GENERATION_ENDED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_SWIPED'])if(c.eventTypes?.[k])c.eventSource.on(c.eventTypes[k],schedule);subscribed=true;}
+    job={chat,id,count,token};auto.textContent='停止自动上传';syncNow(job);
+  };
+  countSelect.onchange=disableAuto;story.addEventListener('input',disableAuto);
   function mount() {
     const host = document.querySelector('#extensions_settings2, #extensions_settings');
     if (!host) return false;
@@ -182,7 +235,7 @@
     host.append(panel);
     return true;
   }
-  panel.append(badge, story, bind, archive, unbind, read, upload, pull, apply, stop, preview);
+  panel.append(badge, story, bind, archive, unbind, countBox, auto, read, upload, pull, apply, stop, preview);
   badge.style.cssText = 'font-weight:bold;padding:8px;border-left:3px solid currentColor';
   for(const b of [bind,archive,unbind,read,upload,pull,apply,stop]) b.style.cssText='display:block;width:100%;margin:6px 0;padding:8px;border-radius:10px';
   button.onclick = async () => {
