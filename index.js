@@ -205,7 +205,7 @@
     try {
       const text=buildSnapshot(globalThis.STBaiBaiBook,c,j.count);
       if(text===j.last)return;
-      const body=JSON.stringify({text});
+      const body=JSON.stringify({text:`【现实同步时间：${new Date().toLocaleString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'})}】\n【时间说明】以下消息时间用于现实同步排序；正文中的日期属于剧情内时间。\n\n${text}`});
       if(new TextEncoder().encode(body).length>65536){status.textContent='超出 64 KB，未覆盖云端。';return;}
       const response=await fetch(`${base}?story=${j.id}&source=tavern`,{method:'PUT',headers:{Authorization:`Bearer ${j.token}`,'Content-Type':'application/json'},body,credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
       if(!response.ok)throw Error();
