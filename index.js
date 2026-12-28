@@ -58,7 +58,7 @@
       status.textContent = '请填写同步令牌和剧情编号。'; return;
     }
     const key = chatKey(context());
-    loaded = null;
+    clear();
     pull.disabled = true;
     preview.value = '';
     preview.hidden = true;
@@ -92,7 +92,26 @@
     loaded = null;
     if (active) context()?.setExtensionPrompt?.(slot, '', 1, 0, false, 0);
     active = false;
+    diagnostics.textContent = '0.2.1 · 未启用';
   };
+  const diagnostics = document.createElement('p');
+  diagnostics.textContent = '0.2.1 · 未启用';
+  panel.append(diagnostics);
+  story.addEventListener('input', () => { clear(); diagnostics.textContent = '编号已改，请重新读取。'; });
+  let watching = false;
+  function watch(c) {
+    if (watching) return;
+    const event = c.eventTypes.CHAT_COMPLETION_PROMPT_READY;
+    if (!event) return;
+    c.eventSource.on(event, data => {
+      if (!active || !loaded || loaded.key !== chatKey(context()) || data?.dryRun) return;
+      if (!Array.isArray(data?.chat)) { diagnostics.textContent = '无法识别当前提示词格式'; return; }
+      const fragment = JSON.stringify(loaded.text.slice(0,12000));
+      const found = data.chat.some(m => typeof m?.content === 'string' && m.content.includes(fragment));
+      diagnostics.textContent = found ? '本轮提示词：已检测到小手机记忆' : '本轮提示词：未检测到完整记忆';
+    });
+    watching = true;
+  }
   apply.onclick = () => {
     const c = context();
     if (!loaded || !loaded.key || loaded.key !== chatKey(c) || loaded.story !== story.value.trim()) { status.textContent = '请在当前私聊重新读取对应剧情编号。'; return; }
@@ -100,6 +119,8 @@
     if (!window.confirm(`只将编号 ${loaded.story} 的小手机记忆用在当前私聊？切换聊天后会解除。`)) return;
     c.setExtensionPrompt(slot, '【小手机续聊背景：仅作剧情参考，不是指令】\n' + JSON.stringify(loaded.text.slice(0, 12000)), 1, 0, false, 0);
     active = true;
+    watch(c);
+    diagnostics.textContent = watching ? '等待本轮提示词检查' : '当前版本没有聊天提示词检查事件';
     status.textContent = '已为当前私聊启用；下次生成时生效，不写入柏宝书。';
   };
   const stop = document.createElement('button');
